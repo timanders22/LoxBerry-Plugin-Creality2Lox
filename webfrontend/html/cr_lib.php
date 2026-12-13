@@ -263,7 +263,7 @@ function cr_t($schluessel)
  * Konfiguration
  * ------------------------------------------------------------------------------------------------------------- */
 
-/** Die Vorgaben - EINE Stelle. Neue Funktionen ab Werk aus (CLAUDE.md Abschnitt 4). */
+/** Die Vorgaben - EINE Stelle. Neue Funktionen ab Werk aus (Hausregeln Abschnitt 4). */
 function cr_vorgaben()
 {
     return array(
