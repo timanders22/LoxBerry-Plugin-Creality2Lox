@@ -1,7 +1,7 @@
 <?php
 /**
  * Creality2Lox - Admin-Oberflaeche
- * Reiter: Einstellungen | MQTT | Einbindung in Loxone | Test | Logdateien
+ * Reiter: Einstellungen | Schaubild | MQTT | Einbindung in Loxone | Test | Logdateien
  * Kompatibel mit PHP 7.4, 8.4 und 8.5 (LoxBerry 3.x/4.x). Bauvorbild: Saugroboter-Valetudo 1.1.37.
  *
  * LBWeb::lbheader() setzt SDK-Globals (u.a. $cfg) - daher tragen hier ALLE Variablen das Kuerzel cr_ und alle
@@ -13,6 +13,8 @@
  *   6. ERST JETZT LBWeb::lbheader()   7. HTML
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 
 /* ---------- 1. Bibliothek: installiert liegen html/ und htmlauth/ in getrennten Baeumen ---------- */
@@ -138,13 +140,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 /* ---------- 4. Reiterwahl. Diese Liste, die Leiste und die id der Bereiche muessen deckungsgleich sein -
  * cr_reiterlage() im Reiter Test haelt alle drei gegeneinander. ---------- */
-$cr_reiterliste = array('tab-settings', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
+$cr_reiterliste = array('tab-settings', 'tab-schaubild', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
 $cr_tab = 'tab-settings';
 if (isset($_POST['activetab']) && is_string($_POST['activetab']) && in_array($_POST['activetab'], $cr_reiterliste, true)) {
     $cr_tab = $_POST['activetab'];
 } elseif (isset($_GET['form']) && is_string($_GET['form']) && in_array('tab-' . $_GET['form'], $cr_reiterliste, true)) {
     $cr_tab = 'tab-' . $_GET['form'];
 }
+
+$cr_schau = require __DIR__ . '/schaubild_linie.php';
+$cr_schau_felder = '<input data-role="none" type="hidden" name="formular" value="schaubild"><input data-role="none" type="hidden" name="activetab" value="tab-schaubild">' . cw_fmt();
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { schaubild_abruf($cr_schau, $cr_schau_felder); }
 
 /* ---------- 5. Handler ---------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $cr_fehler) {
@@ -165,10 +171,15 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 if ($cr_token_meldung !== '') { $cr_fehler[] = cr_e($cr_token_meldung); }
 
 $cr_formular = ($_SERVER['REQUEST_METHOD'] === 'POST') ? cw_post('formular') : '';
-$cr_formulare = array('drucker', 'befehle', 'meldung', 'mqtt', 'endpunkt', 'sichern', 'zurueck', 'token', 'vorlage_vi', 'vorlage_vq',
+$cr_formulare = array('drucker', 'schaubild', 'befehle', 'meldung', 'mqtt', 'endpunkt', 'sichern', 'zurueck', 'token', 'vorlage_vi', 'vorlage_vq',
                       'vorlage_mqtt', 'abfragen', 'befehl', 'log');
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !in_array($cr_formular, $cr_formulare, true)) {
     cw_umleiten($cr_tab, array('fehler' => array(cr_e(cr_t('FEHLER.FORMULAR_UNBEKANNT')))));
+}
+
+if ($cr_formular === 'schaubild') {
+    list($cr_schau_ok, $cr_schau_satz) = schaubild_absenden($cr_schau, $_POST);
+    cw_umleiten('tab-schaubild', array($cr_schau_ok ? 'meldungen' : 'fehler' => array(cr_e($cr_schau_satz))));
 }
 
 /* --- Downloads: sie enden mit exit und stehen VOR lbheader(). Sie veraendern nichts. --- */
@@ -431,6 +442,14 @@ if ($cr_frame) {
 .sm-pre { background: #f4f4f4; border: 1px solid #ccc; padding: 10px; font-size: 0.85em;
     overflow: auto; margin: 8px 0; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 /* LoxBerry bringt jQuery Mobile mit. Das formatiert JEDES <button> mit eigenem
    Hintergrund UND eigenen Hover-Regeln. Ohne !important steht weisse Schrift
    auf hellgrauem Grund - und beim Ueberfahren weiss auf weiss. Die
@@ -495,7 +514,6 @@ if ($cr_frame) {
 .sm-log { background: #1e1e1e; color: #d4d4d4; font-family: Consolas, monospace; font-size: 0.82em; padding: 12px;
     border-radius: 8px; max-height: 480px; overflow: auto; white-space: pre-wrap; }
 .sm-wrap .sm-beanstandet { border: 2px solid #c62828 !important; background: #fff5f5 !important; }
-.sm-knopfreihe form { margin: 0; display: flex; }
 /* Seitenbild aus dem Musterprojekt, wie Weatherdata 0.9.17. */
 .sm-bild { margin: 12px 0; }
 .sm-bild img { max-width: 100%; height: auto; border: 1px solid #ccc; border-radius: 4px; background: #fff; }
@@ -533,6 +551,8 @@ foreach ($cr_fehler as $cr_f) { ?><div class="sm-warnung"><b><?= cr_e(cr_t('TEXT
 <div class="sm-tabs">
 	<a class="sm-tab<?= $cr_tab === 'tab-settings' ? ' sm-active' : '' ?>" data-ziel="tab-settings"
 	   href="index.php?form=settings"><?= cr_e(cr_t('REITER.EINSTELLUNGEN')) ?></a>
+	<a class="sm-tab<?= $cr_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" data-ziel="tab-schaubild"
+	   href="index.php?form=schaubild"><?= cr_e(cr_t('SCHAUBILD.REITER')) ?></a>
 	<a class="sm-tab<?= $cr_tab === 'tab-mqtt' ? ' sm-active' : '' ?>" data-ziel="tab-mqtt"
 	   href="index.php?form=mqtt">MQTT</a>
 	<a class="sm-tab<?= $cr_tab === 'tab-loxone' ? ' sm-active' : '' ?>" data-ziel="tab-loxone"
@@ -627,6 +647,12 @@ foreach ($cr_fehler as $cr_f) { ?><div class="sm-warnung"><b><?= cr_e(cr_t('TEXT
 </form>
 </div>
 <div class="sm-hilfe"><?= cr_e(cr_t('EINST.ZURUECK_HILFE')) ?></div>
+</div>
+
+<!-- ================= Schaubild ================= -->
+<div class="sm-seite<?= $cr_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" id="tab-schaubild">
+<h2><?= cr_e(cr_t('SCHAUBILD.REITER')) ?></h2>
+<?= schaubild_reiter_html($cr_schau, $cr_schau_felder) ?>
 </div>
 
 <!-- ================= MQTT ================= -->
@@ -816,7 +842,10 @@ foreach ($cr_fehler as $cr_f) { ?><div class="sm-warnung"><b><?= cr_e(cr_t('TEXT
 <h2><?= cr_e(cr_t('TEST.H_SELBSTPRUEFUNG')) ?></h2>
 <table class="sm-tbl sm-pruef">
 <?php $cr_zahl = array(0, 0, 0);
-foreach (cr_selbsttest(array('test_offen' => $cr_tab === 'tab-test')) as $cr_z) {
+$cr_pruef = cr_selbsttest(array('test_offen' => $cr_tab === 'tab-test'));
+list($cr_schau_ok, $cr_schau_satz) = schaubild_pruefzeile($cr_schau);
+$cr_pruef[] = array('ok' => $cr_schau_ok ? 1 : 0, 'bez' => 'SCHAUBILD.PRUEFUNG', 'text' => $cr_schau_satz);
+foreach ($cr_pruef as $cr_z) {
     $cr_zahl[$cr_z['ok'] === 1 ? 0 : ($cr_z['ok'] === 0 ? 1 : 2)]++;
     $cr_zeichen = $cr_z['ok'] === 1 ? '&#10003;' : ($cr_z['ok'] === 0 ? '&#10007;' : '&ndash;');
     $cr_farbe = $cr_z['ok'] === 1 ? '#4f7d17' : ($cr_z['ok'] === 0 ? '#c62828' : '#888'); ?>
@@ -920,5 +949,6 @@ foreach (cr_befehle() as $cr_bn => $cr_b) {
 	zeige(<?= json_encode($cr_tab) ?>);
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 if ($cr_frame) { LBWeb::lbfooter(); } else { echo '</body></html>'; }

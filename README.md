@@ -1,6 +1,6 @@
 # LoxBerry-Plugin: 3D-Drucker (Creality2Lox)
 
-Version 0.9.11 · LoxBerry ab 3.0 · PHP 7.4, 8.4 und 8.5 · gemessen am Creality K2 Plus (Moonraker), nur lesend
+Version 0.9.12 · LoxBerry ab 3.0 · PHP 7.4, 8.4 und 8.5 · gemessen am Creality K2 Plus (Moonraker), nur lesend
 
 Bindet einen Creality-Drucker mit Klipper und **Moonraker** an Loxone an. Das Plugin fragt die HTTP-Schnittstelle von
 Moonraker im Heimnetz ab (Port 7125, ohne Anmeldung) und gibt Druckzustand, Fortschritt, Restzeit, Schicht,
@@ -9,6 +9,13 @@ wahlweise über einen **HTTP-Lesezweig**. Keine Cloud, kein Konto, keine Anmeldu
 
 Befehle (Pause, Fortsetzen, Druck abbrechen, Notaus, Licht) sind eingebaut, **ab Werk aus** und **nicht am Gerät
 erprobt**.
+
+## Neu in 0.9.12
+
+- **Reiter „Schaubild“:** Er zeigt Fortschritt, Düse, Bett und Kammer als Ringe mit Sollwert, den laufenden Druck mit dem erwarteten Ende auf einer Zeitleiste und Karten für Auftrag, Gerät und Materialboxen. Pause, Fortsetzen, Abbrechen, Licht und Notaus lassen sich dort bedienen; ab Werk ist das aus, und die Freigaben im Reiter Einstellungen gelten weiter. Der Probelauf sagt ohne zu schalten, was gesendet würde, und die letzten 20 Befehle stehen mit Herkunft darunter.
+- Der zuletzt gemessene Zustand bleibt beim Speichern jetzt erhalten, solange Adresse und Port des Druckers gleich bleiben.
+- Beschriftungen sind mit ihrem Eingabefeld verbunden: Ein Klick auf den Text setzt den Cursor in das Feld, und ein Vorleseprogramm nennt es.
+- Kommt ein Eingabewert als Liste statt als Text, antwortet das Plugin mit „400“ und einer Erklärung statt mit einer PHP-Meldung.
 
 ## Neu in 0.9.11
 
@@ -79,6 +86,7 @@ erprobt**.
 1. Plugin über die LoxBerry-Oberfläche installieren.
 2. Reiter **Einstellungen**: Adresse des Druckers eintragen (IPv4-Adresse oder Rechnername, etwa `192.0.2.24`),
    Port 7125, Abfragetakt 60, 30, 20, 15 oder 10 Sekunden.
+   Danach zeigt der Reiter **Schaubild** Fortschritt, Temperaturen und das erwartete Ende.
 3. Reiter **MQTT**: „Werte über das MQTT-Gateway veröffentlichen“ einschalten. Das Abo lautet `creality/#`; unter
    Gateway V1 trägt das Plugin es selbst in seine `mqtt_subscriptions.cfg` ein.
 4. Reiter **Einbindung in Loxone**: Namenstabelle der Gateway-Eingänge, Baustein-Liste, Vorlagen für die Befehle.

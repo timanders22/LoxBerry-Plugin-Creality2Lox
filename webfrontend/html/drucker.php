@@ -13,6 +13,8 @@
  * Drucker im letzten Lauf nicht, antwortet er mit HTTP 503 und ohne Werte (Regeln/07 Abschnitt 6).
  * Dieser Endpunkt legt nichts an (cr_config_erzeugen_erlauben(false)); Parameter nur aus $_GET.
  */
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 if (!is_file(__DIR__ . '/cr_lib.php')) {
     http_response_code(500);
     header('Content-Type: text/plain; charset=utf-8');
@@ -21,6 +23,7 @@ if (!is_file(__DIR__ . '/cr_lib.php')) {
 }
 require_once __DIR__ . '/cr_lib.php';
 cr_config_erzeugen_erlauben(false);
+schaubild_band_http('cmd', array('wert'));
 
 header('Content-Type: text/plain; charset=utf-8');
 
@@ -39,7 +42,7 @@ function cr_ep_token_lage()
     $soll = isset($cfg['aktionstoken']) && is_string($cfg['aktionstoken']) ? $cfg['aktionstoken'] : '';
     if ($soll === '') { return -1; }
     $ist = cr_ep_param('token', 200);
-    return (is_string($ist) && hash_equals($soll, $ist)) ? 1 : 0;
+    return (is_string($ist) && schaubild_band_frei(hash_equals($soll, $ist))) ? 1 : 0;
 }
 
 function cr_ep_protokoll($was)

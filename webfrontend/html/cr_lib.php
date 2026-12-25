@@ -27,6 +27,7 @@ date_default_timezone_set('Europe/Berlin');
  * dieser Linie steht in cr_sicherung_beschreibung(). */
 require_once __DIR__ . '/sicherung.php';
 require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit 0.9.9)
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 0.9.9, Regeln/07)
 
 define('CR_ORDNER_VORGABE', 'creality2lox');
@@ -282,6 +283,7 @@ function cr_vorgaben()
         'endpunkt_ein' => 0,             // HTTP-Lesezweig fuer Loxone - ab Werk aus (MQTT ist der Regelweg)
         'aktionstoken' => '',            // schuetzt Befehle und Selbsttest am unangemeldeten Endpunkt
         'meldung' => meld_vorgaben(cr_meld_anlaesse(), cr_meld_haken_vorgabe()),     // 0.9.9: Meldungen an SignalBot, ab Werk aus
+        'schaubild' => schaubild_vorgaben(),
     );
 }
 
@@ -429,6 +431,9 @@ function cr_wert_pruefen($schluessel, $wert)
         case 'meldung':     // 0.9.9: der Block 'Meldungen an SignalBot' (gemeinsames Modul)
             $mf = meld_block_pruefen($wert, cr_meld_anlaesse());
             return $mf ? meld_beanstandung_text($mf[0], cr_meld_k()) : '';
+        case 'schaubild':
+            $mf = schaubild_block_pruefen($wert);
+            return $mf ? schaubild_t($mf[0], array('t' => 'cr_t')) : '';
     }
     return cr_t('GRUND.UNBEKANNT');
 }
@@ -456,13 +461,16 @@ function cr_config_speichern($cfg)
     }
     $js = json_encode($cfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($js === false) { return false; }
+    $vor = cr_config(false);
     if (!is_dir(dirname($p['config']))) { @mkdir(dirname($p['config']), 0775, true); }
     if (!cr_write_atomic($p['config'], $js, 0600)) { return false; }
     if (!cr_write_atomic($p['backup'], $js, 0600)) {
         cr_log_if_changed('zweitschrift', 'Die Zweitschrift ' . $p['backup'] . ' liess sich nicht schreiben - ein Update '
             . 'wuerde einen aelteren Stand zurueckspielen.');
     }
-    if (is_file(cr_tmpdir() . '/zustand.json')) { @unlink(cr_tmpdir() . '/zustand.json'); }   // nie den Zustand des alten Geraets zeigen
+    $cfg += $vorgaben;
+    $anderes = (string) $vor['drucker_host'] !== (string) $cfg['drucker_host'] || (int) $vor['drucker_port'] !== (int) $cfg['drucker_port'];
+    if ($anderes && is_file(cr_tmpdir() . '/zustand.json')) { @unlink(cr_tmpdir() . '/zustand.json'); }   // nie den Zustand des alten Geraets zeigen
     return true;
 }
 
@@ -571,6 +579,7 @@ function cr_sicherung_beschreibung()
         }
     }
     $schluessel['meldung'] = meld_sicherung_knoten(cr_meld_anlaesse(), cr_meld_k());     // 0.9.9: fehlt -> behalten
+    $schluessel['schaubild'] = schaubild_sicherung_knoten(array('t' => 'cr_t'));
     return array(
         'kennzeichen' => 'creality2lox',
         'hinweis' => cr_t('TEXT.SICH_HINWEIS_KOPF'),
