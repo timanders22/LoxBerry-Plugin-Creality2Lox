@@ -29,6 +29,7 @@ require_once __DIR__ . '/sicherung.php';
 require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit 0.9.9)
 require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 0.9.9, Regeln/07)
+require_once __DIR__ . '/gesund.php';
 
 define('CR_ORDNER_VORGABE', 'creality2lox');
 define('CR_CFS_MAX', 4);                 // Creality-Materialboxen T1 bis T4 (gemessen: box.T1 ... box.T4)
@@ -318,7 +319,7 @@ function cr_config($erzeugen = true)
     $roh = is_file($p['config']) ? trim((string) @file_get_contents($p['config'])) : '';
     $lage = 'ok';
     $daten = null;
-    if ($roh === '' || $roh === '{}') {
+    if (in_array($roh, array('', '{}', '[]'), true)) {
         $daten = array();
         $lage = is_file($p['config']) ? 'leer' : 'fehlt';
     } else {
@@ -538,7 +539,7 @@ function cr_upgrade_marke_frisch()
     $roh = trim((string) @file_get_contents($m));
     if (preg_match('/^[0-9]{1,12}$/', $roh) !== 1) { return false; }
     $alter = time() - (int) $roh;
-    return $alter >= 0 && $alter < 3600;
+    return $alter >= -300 && $alter < 3600;
 }
 
 /** Die eigene Fassung: aus der plugindatabase.json (LBSystem), sonst aus plugin.cfg neben dem Archiv. */
@@ -853,7 +854,7 @@ function cr_cfs_bilden($box)
 
 function cr_lauf_lesen()
 {
-    $f = cr_tmpdir() . '/lauf.json';
+    $f = cr_paths()['tmp'] . '/lauf.json';
     $d = is_file($f) ? json_decode((string) @file_get_contents($f), true) : null;
     if (!is_array($d)) { $d = array(); }
     $d += array('ts' => 0, 'zaehler' => -1, 'ok' => 0, 'grund' => '', 'dauer_ms' => -1);
@@ -880,7 +881,7 @@ function cr_lauf_alter()
 /** Der zuletzt GEMESSENE Zustand (eine Stoerung ueberschreibt ihn nicht). null = noch nie gemessen. */
 function cr_zustand_lesen()
 {
-    $f = cr_tmpdir() . '/zustand.json';
+    $f = cr_paths()['tmp'] . '/zustand.json';
     $d = is_file($f) ? json_decode((string) @file_get_contents($f), true) : null;
     return is_array($d) && isset($d['ts']) ? $d : null;
 }
@@ -1149,8 +1150,7 @@ function cr_mqtt_gateway_info()
     if ($p['lbhome'] === '') { return null; }
     $d = json_decode((string) @file_get_contents($p['general']), true);
     if (!is_array($d) || !isset($d['Mqtt']) || !is_array($d['Mqtt'])) { return null; }
-    $auto = isset($d['Mqtt']['Gatewayautostart']) ? $d['Mqtt']['Gatewayautostart'] : '';
-    return array('autostart' => in_array((string) $auto, array('1', 'true'), true),
+    return array('autostart' => gesund_autostart(isset($d['Mqtt']['Gatewayautostart']) ? $d['Mqtt']['Gatewayautostart'] : null),
                  'fassung' => isset($d['Mqtt']['Gatewayversion']) ? (int) $d['Mqtt']['Gatewayversion'] : 0);
 }
 
@@ -1600,29 +1600,40 @@ function cr_lauf_grenze()
     return 180 + (int) $c['abfragetakt'];
 }
 
-/** Healthcheck: nur aus Dateien, ohne Netz, ohne etwas anzulegen. Rueckgabe array(Status 3/4/5/6, Text). */
-function cr_gesundheit()
+/** Die Fakten fuer den Healthcheck (gesund.php); schreibt nichts. Ein Drucker ohne Antwort ist meist nur ausgeschaltet. */
+function cr_gesund_lage()
 {
     $cfg = cr_config(false);
-    $cz = cr_cfg_zustand();
-    $lage = cr_cfg_lage();
-    if ($cz === 'kaputt' || $lage['fremd']) { return array(3, cr_t('HEALTH.KONFIG')); }
-    if ((string) $cfg['drucker_host'] === '') { return array(6, cr_t('HEALTH.KEINE_ADRESSE')); }
+    $da = (string) $cfg['drucker_host'] !== '';
+    $fremd = cr_cfg_lage()['fremd'];
     $alter = cr_lauf_alter();
-    if ($alter < 0) { return array(6, cr_t('HEALTH.NOCH_KEIN_LAUF')); }
-    if ($alter > cr_lauf_grenze()) { return array(3, sprintf(cr_t('HEALTH.LAUF_STEHT'), (int) round($alter / 60))); }
-    $lauf = cr_lauf_lesen();
-    if (!$lauf['ok']) { return array(6, sprintf(cr_t('HEALTH.NICHT_ERREICHBAR'), $lauf['grund'])); }
-    if (!empty($cfg['befehle_mqtt_ein']) && !empty($cfg['mqtt_enabled'])) {
-        list($bz) = cr_bruecke_zustand();
-        if ($bz === 0) { return array(4, cr_t('HEALTH.BRUECKE')); }
+    $grenze = cr_lauf_grenze();
+    $b = array($fremd ? array(6, sprintf(cr_t('GESUND.FREMD'), gesund_aufzaehlung($fremd))) : null,
+        $da ? gesund_b_alter('LAUF', $alter, $grenze) : gesund_b_einrichten(cr_t('GESUND.KEINE_ADRESSE')));
+    if ($da && $alter >= 0 && $alter <= $grenze) {
+        $lauf = cr_lauf_lesen();
+        $st = cr_zustand_lesen();
+        if (!$lauf['ok']) { $b[] = array(6, cr_grund_text($lauf['grund'])); }
+        elseif ($st !== null && !empty($st['fehler'])) { $b[] = array(6, cr_t('GESUND.DRUCKERFEHLER')); }
     }
-    $st = cr_zustand_lesen();
-    if (is_array($st) && !empty($st['fehler'])) { return array(4, cr_t('HEALTH.DRUCKERFEHLER')); }
-    return array(5, sprintf(cr_t('HEALTH.OK'), $alter));
+    return array('bereit' => $da, 'befunde' => $b, 'gut' => gesund_gut('LAUF', $alter, cr_t('GESUND.ANTWORTET')),
+        'mqtt' => !empty($cfg['mqtt_enabled']) ? 'udp' : '', 'haken' => !empty($cfg['mqtt_enabled']) ? cr_v2_haken_soll() : null);
 }
 
-/** Die Oberflaechendatei fuer die Pruefzeilen (installiert im htmlauth-Baum, sonst im Archiv daneben). */
+/** Die Themen der empfohlenen Bausteine, die der Drucker wirklich liefert: Nur was schon gesendet wurde, laesst sich im Gateway anhaken. */
+function cr_v2_haken_soll()
+{
+    $w = cr_mqtt_thema_saeubern(cr_config(false)['mqtt_topic']);
+    $st = cr_zustand_lesen();
+    $da = $st === null ? array() : cr_mqtt_werte($st);
+    $aus = array();
+    foreach (array('status/zaehler', 'zustand/fertig', 'zustand/fehler', 'fortschritt_prozent', 'cfs/1/feuchte_prozent') as $t) {
+        if ($t !== 'status/zaehler' && !array_key_exists($t, $da)) { continue; }
+        $aus[] = array('thema' => $w . '/' . $t, 'name' => cr_gateway_name($w . '/' . $t), 'noncached' => false);
+    }
+    return $aus;
+}
+
 function cr_oberflaeche_datei()
 {
     $p = cr_paths();
