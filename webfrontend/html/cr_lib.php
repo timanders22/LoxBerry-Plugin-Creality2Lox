@@ -34,6 +34,7 @@ require_once __DIR__ . '/gesund.php';
 define('CR_ORDNER_VORGABE', 'creality2lox');
 define('CR_CFS_MAX', 4);                 // Creality-Materialboxen T1 bis T4 (gemessen: box.T1 ... box.T4)
 define('CR_LAUF_FRIST', 50);             // so lange darf ein Minutenlauf hoechstens abfragen (s)
+define('CR_MELD_FRIST', 150);            // so lange ohne Antwort, bis "antwortet nicht mehr" gemeldet wird (s)
 define('CR_BEFEHL_BREMSE', 5);           // gleicher Befehl mit gleichem Wert binnen 5 s: abgewiesen
 define('CR_WIRKUNG_WARTEN', 8);          // so lange sieht cr_befehl_ausfuehren() nach der Wirkung (s)
 define('CR_VOLL_SENDEN', 1800);          // voller MQTT-Satz spaetestens alle 30 Minuten
@@ -1932,8 +1933,8 @@ function cr_praefix_haus_melden($cfg, $merk = null)
  *
  * Auftrag des Hausherrn 23.11.2026, Entscheidungen 23./24.11.2026: dieselben Anlaesse wie die Ansage, eigener Haken je
  * Anlass, ab Werk aus; Sperre, Bremse und Versand im Modul. Die Erkennung laeuft auch ohne Ausgabeart, wenn eine Meldung
- * eingeschaltet ist (cr_meld_aktiv()), und legt einen Anlass hin, wenn Ansage ODER Meldung ihn will
- * (cr_meld_will()); der Sender trennt die Wege wieder (cr_meld_nur_ansage()).
+ * eingeschaltet ist (cr_meld_aktiv()), und legt einen Anlass hin, wenn Ansage ODER Meldung ihn will;
+ * der Sender trennt die Wege wieder.
  */
 
 /** Die meldbaren Anlaesse: Name => Beschriftung (dieselben wie die Ansage). */
@@ -1977,30 +1978,19 @@ function cr_meld_aktiv($cfg = null)
     return meld_irgendein_an(cr_meld_block($cfg));
 }
 
-/** Will die Ansage ODER die Meldung diesen Anlass? */
-function cr_meld_will($a, $cfg = null)
-{
-    if ($cfg === null) { $cfg = cr_config(false); }
-    return cr_ansage_anlass_sprache($a, $cfg) || meld_anlass_an(cr_meld_block($cfg), (string) $a);
-}
-
 /** Der Kontext des Moduls: Datenordner (data/plugins/<ordner>, daraus der Absender) und Texte - wie bei der Ansage. */
 function cr_meld_k()
 {
     return array('plugin' => (string) cr_paths()['plugin'], 'ordner' => cr_datadir(), 'home' => (string) cr_paths()['lbhome'], 'name' => 'Creality2Lox', 't' => function ($s) { return cr_t($s); });
 }
 
-/** Fuer die Ansage nur Eintraege, deren Ansage-Haken gesetzt ist; ein Eintrag ohne bekannten Anlass bleibt wie bisher. */
-function cr_meld_nur_ansage(array $l, $cfg = null)
+/** Fiel eine Stoerung in die Sperre und haelt sie an: die Wege, auf denen sie jetzt noch einmal zu legen ist (meld_nachholen()). */
+function cr_meld_nachholen($s, $stand, $jetzt)
 {
-    if ($cfg === null) { $cfg = cr_config(false); }
-    $anl = cr_meld_anlaesse();
-    $aus = array();
-    foreach ($l as $e) {
-        if (is_array($e) && array_key_exists(meld_anlass_von($e), $anl) && !cr_ansage_anlass_sprache(meld_anlass_von($e), $cfg)) { continue; }
-        $aus[] = $e;
-    }
-    return $aus;
+    if (!function_exists('meld_nachholen')) { return ''; }
+    $d = cr_datadir();
+    $cfg = cr_config(false);
+    return meld_nachholen($s, $stand, $jetzt, $d, function () use ($cfg) { return array('block' => cr_meld_block($cfg), 'm' => cr_meld_block($cfg)['sperre_min']); });
 }
 
 /** Die Eintraege an SignalBot melden. Protokoll: eine Zeile, wenn gesendet oder gescheitert (nie der Text). */
@@ -2045,23 +2035,53 @@ function cr_meld_form_html($cfg = null)
 
 /**
  * Die Flanke der Erreichbarkeit fuer die Meldung (0.9.9, Entscheidung des Hausherrn 24.11.2026, F2): aus
- * cr_durchgang(), je Wechsel einmal; der Merker meld_erreichbar.txt im Datenordner haelt den letzten Stand (1/0). Erster
- * Lauf: nur merken. Block aus: nichts senden, Merker verwerfen. Rueckgabe aus, nichts, die Regel des Moduls oder die Lage
- * der Quittung.
+ * cr_durchgang(), je Wechsel einmal, "nicht mehr" erst nach CR_MELD_FRIST ohne Antwort und nie kurz nach dem
+ * Hochfahren. Der Merker meld_erreichbar.txt im Datenordner haelt den Stand von meld_flanke() und die Adresse (h);
+ * bis 0.9.13 stand dort 1 oder 0. Erster Lauf und neue Adresse: nur merken. Block aus: still zurueckgesetzt; ein Ausfall
+ * bei ausgeschaltetem Haken (o) gilt nach dem Einschalten als neu. Keine Adresse: Merker verwerfen.
+ * Rueckgabe aus, nichts, die Regel des Moduls oder die Lage der Quittung.
  */
-function cr_meld_flanke($ok, $cfg = null)
+function cr_meld_flanke($ok, $cfg = null, $jetzt = null, $laufzeit = null)
 {
     if ($cfg === null) { $cfg = cr_config(false); }
     $f = cr_datadir() . '/meld_erreichbar.txt';
-    if (!cr_meld_aktiv($cfg)) { if (is_file($f)) { @unlink($f); } return 'aus'; }
-    $jetzt = $ok ? '1' : '0';
-    $vor = is_file($f) ? trim((string) @file_get_contents($f)) : '';
-    @file_put_contents($f, $jetzt);
-    if ($vor === '' || $vor === $jetzt) { return 'nichts'; }
+    $host = (isset($cfg['drucker_host']) && is_string($cfg['drucker_host'])) ? $cfg['drucker_host'] : '';
+    if ($host === '') {
+        meld_merker_schreiben($f, '');
+        return 'nichts';
+    }
+    $an = cr_meld_aktiv($cfg);
+    $jetzt = $jetzt === null ? time() : (int) $jetzt;
+    if ($an && !$ok && meld_anlauf(0, 600, $jetzt, $laufzeit)) { return 'nichts'; }
+    $roh = meld_merker_lesen($f);
+    $alt = json_decode($roh, true);
+    if ($roh === '0' || $roh === '1') { $alt = array('z' => 1 - (int) $roh, 's' => $jetzt, 'g' => 1 - (int) $roh); }
+    if (is_array($alt) && isset($alt['h']) && $alt['h'] !== $host) { $alt = null; }
+    list($neu, $tat) = meld_flanke($alt, $an ? !$ok : null, CR_MELD_FRIST, $jetzt);
+    $neu['h'] = $host;
+    $weg_an = meld_anlass_an(cr_meld_block($cfg), 'drucker_weg');
+    if ($neu['g'] === 1 && !$weg_an) {
+        $neu['o'] = 1;
+    } elseif (isset($neu['o'])) {
+        unset($neu['o']);
+        $tat = 'stoerung';
+    }
+    if ($neu !== $alt && meld_merker_schreiben($f, (string) json_encode($neu)) === '') {
+        cr_log_if_changed('meld_merker', 'Der Merker ' . $f . ' laesst sich nicht schreiben - die Erreichbarkeit wird nicht gemeldet.');
+        return 'nichts';
+    }
+    if (!$an) {
+        cr_meld_nachholen('drucker_weg', 0, $jetzt);
+        return 'aus';
+    }
+    $weg = cr_meld_nachholen('drucker_weg', !$weg_an ? 0 : ($tat === 'stoerung' ? 2 : ($neu['z'] === 1 && $neu['g'] === 1 ? 1 : 0)), $jetzt);
+    if ($weg === '' && $tat !== 'stoerung' && $tat !== 'wieder') { return 'nichts'; }
     $anlass = $ok ? 'drucker_wieder' : 'drucker_weg';
-    $host = (isset($cfg['drucker_host']) && is_string($cfg['drucker_host']) && $cfg['drucker_host'] !== '') ? $cfg['drucker_host'] : '-';
-    $a = cr_meld_senden(array(array('schluessel' => $anlass, 'anlass' => $anlass,
-                                    'text' => sprintf(cr_t($ok ? 'CR_MELD.WIEDER' : 'CR_MELD.NICHT'), $host))), $cfg);
+    $e = array('schluessel' => $anlass, 'anlass' => $anlass, 'text' => sprintf(cr_t($ok ? 'CR_MELD.WIEDER' : 'CR_MELD.NICHT'), $host));
+    if ($weg !== '') { $e['weg'] = $weg; }
+    // Ist nur der Haken "antwortet wieder" gesetzt, kommt er ohne vorherige Meldung.
+    if ($ok && $weg_an) { $e['nur_nach'] = 'drucker_weg'; }
+    $a = cr_meld_senden(array($e), $cfg);
     if (!is_array($a)) { return 'aus'; }
     if ($a['regel'] !== '') { return $a['regel']; }
     return (is_array($a['q']) && isset($a['q']['lage'])) ? (string) $a['q']['lage'] : 'gesendet';

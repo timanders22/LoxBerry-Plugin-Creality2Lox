@@ -1,6 +1,6 @@
 # LoxBerry-Plugin: 3D-Drucker (Creality2Lox)
 
-Version 0.9.13 · LoxBerry ab 3.0 · PHP 7.4, 8.4 und 8.5 · gemessen am Creality K2 Plus (Moonraker), nur lesend
+Version 0.9.14 · LoxBerry ab 3.0 · PHP 7.4, 8.4 und 8.5 · gemessen am Creality K2 Plus (Moonraker), nur lesend
 
 Bindet einen Creality-Drucker mit Klipper und **Moonraker** an Loxone an. Das Plugin fragt die HTTP-Schnittstelle von
 Moonraker im Heimnetz ab (Port 7125, ohne Anmeldung) und gibt Druckzustand, Fortschritt, Restzeit, Schicht,
@@ -9,6 +9,14 @@ wahlweise über einen **HTTP-Lesezweig**. Keine Cloud, kein Konto, keine Anmeldu
 
 Befehle (Pause, Fortsetzen, Druck abbrechen, Notaus, Licht) sind eingebaut, **ab Werk aus** und **nicht am Gerät
 erprobt**.
+
+## Neu in 0.9.14
+
+- **Berichtigt – Fehlalarm bei einer einzelnen misslungenen Abfrage:** Die Meldung „antwortet nicht mehr“ an SignalBot kam schon, wenn der Drucker eine einzige Abfrage nicht beantwortete, und eine Minute später „antwortet wieder“. Jetzt kommt sie erst nach rund drei Minuten ohne Antwort und nicht in den ersten zehn Minuten nach einem Neustart des LoxBerry. „Antwortet wieder“ kommt nur noch, wenn der Ausfall wirklich an SignalBot ging, also nicht, wenn die Sperrzeit ihn zurückgehalten hat. Ist nur der Haken für „antwortet wieder“ gesetzt, kommt diese Meldung wie bisher allein.
+- **Berichtigt – Meldung ohne eingetragenen Drucker:** Nach dem Löschen der Druckeradresse schickte der Knopf „Jetzt abfragen“ die Meldung, der Drucker „-“ antworte nicht mehr. Ohne Adresse wird jetzt nichts gemeldet, und eine neue Adresse beginnt von vorn.
+- **Ansagen und SignalBot:** Tritt dieselbe Störung nach einer Entwarnung bald wieder ein und hält an, kommt die zweite Meldung, sobald die eingestellte Sperre („Dieselbe Meldung frühestens wieder nach“) vorbei ist; bisher blieb sie aus. Wird eine Meldung eingeschaltet, während die Störung schon besteht, kommt sie nach der üblichen Wartezeit einmal; bisher blieb sie aus.
+- **Healthcheck bei voller oder gesperrter Speicherkarte:** Lassen sich Daten- oder Konfigurationsordner des Plugins nicht beschreiben, nennt der Healthcheck das jetzt als Warnung.
+- **SignalBot ohne Broker:** Ist der MQTT-Broker gerade nicht erreichbar, holt das Plugin die Meldung nach, sobald er wieder da ist, auch die Entwarnung. Bisher ging sie verloren. Wird SignalBot in der Zwischenzeit ausgeschaltet, entfällt sie.
 
 ## Neu in 0.9.13
 
